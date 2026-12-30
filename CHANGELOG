@@ -1,3 +1,11 @@
+Unreleased
+
+- Run on the Hailstone client as well as MacroQuest, see `docs/HAILSTONE-COMPAT.md`.
+- Restocking gives up on an item after 5 failed purchases instead of retrying forever.
+- Corpses are looted by ID, so moving between them can't change which corpse is looted next.
+- Items which can't be destroyed are put back in a bag instead of staying on the cursor.
+- Cleanup doesn't use /destroy unless the item it picked up is the one on the cursor.
+
 5.0.0
 ~ grimmier updates...
 

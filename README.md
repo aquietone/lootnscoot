@@ -5,6 +5,9 @@ https://github.com/aquietone/lootnscoot/releases/tag/Classic_Version
 
 All configs, tables, etc are kept separate between the new version and the old. so you can swap back and forth if you so choose. 
 
+### Hailstone client
+Loot N Scoot also runs on the Hailstone client. See [docs/HAILSTONE-COMPAT.md](docs/HAILSTONE-COMPAT.md) for installing it there, moving your rules over, and what works differently.
+
 ### New Checks
 - Check invis and don't loot if invis.
 
