@@ -66,17 +66,21 @@
 
 ]]
 local mq              = require('mq')
-local ImGui           = require('ImGui')
+local client          = require('modules.client')
+local ImGui           = client.ImGui
+
+-- flags which Hailstone doesn't have are ignored there
+local ImGuiTableColumnFlags                                  = client.flags(ImGuiTableColumnFlags)
+local ImGuiWindowFlags                                       = client.flags(ImGuiWindowFlags)
 local MyClass         = mq.TLO.Me.Class.ShortName()
 local Actors          = require("actors")
-local Files           = require("mq.Utils")
 local success, Logger = pcall(require, 'lib.Logger')
 
 if not success then
 	printf('\arERROR: Write.lua could not be loaded\n%s\ax', Logger)
 	return
 end
-local Icons                                                  = require('mq.ICONS')
+local Icons                                                  = require('mq.Icons')
 local MyName                                                 = mq.TLO.Me.CleanName()
 local theme, settings                                        = {}, {}
 local script                                                 = 'Looted'
@@ -84,10 +88,10 @@ local ColorCount, ColorCountConf, StyleCount, StyleCountConf = 0, 0, 0, 0
 local ColorCountRep, StyleCountRep                           = 0, 0
 local openConfigGUI, locked, zoom                            = false, false, false
 local themeFile                                              = mq.configDir .. '/MyThemeZ.lua'
-local configFile                                             = string.format('%s/Looted/%s/%s_config.lua', mq.configDir, mq.TLO.EverQuest.Server(), MyName)
+local configFile                                             = string.format('%s/Looted/%s/%s_config.lua', mq.configDir, client.serverFolder(mq.TLO.EverQuest.Server()), MyName)
 local eqServer                                               = string.gsub(mq.TLO.EverQuest.Server(), ' ', '_')
 
-local recordFile                                             = string.format("%s/MyUI/Looted/%s/%s_LootRecord.lua", mq.configDir, mq.TLO.EverQuest.Server(), MyName)
+local recordFile                                             = string.format("%s/MyUI/Looted/%s/%s_LootRecord.lua", mq.configDir, client.serverFolder(mq.TLO.EverQuest.Server()), MyName)
 local ZoomLvl                                                = 1.0
 local fontSize                                               = 16 -- coming soon adding in the var and table now. usage is commented out for now.
 local ThemeName                                              = 'None'
@@ -203,7 +207,7 @@ local function getSortedKeys(t)
 end
 
 local function loadTheme()
-	if Files.File.Exists(themeFile) then
+	if client.fileExists(themeFile) then
 		theme = dofile(themeFile)
 	else
 		theme = require('lib.themes')
@@ -218,9 +222,9 @@ end
 local function loadSettings()
 	local newSetting = false
 	local temp = {}
-	if not Files.File.Exists(configFile) then
-		mq.pickle(configFile, defaults)
-		loadSettings()
+	if not client.fileExists(configFile) then
+		-- saved below
+		settings = { [script] = defaults, }
 	else
 		-- Load settings from the Lua config file
 		temp = {}
@@ -391,16 +395,16 @@ function guiLoot.GUI()
 
 				if ImGui.BeginMenu('Hide Corpse##') then
 					if ImGui.MenuItem('alwaysnpc##') then
-						mq.cmdf('/hidecorpse alwaysnpc')
+						mq.cmdf('/hidecorpses alwaysnpc')
 					end
 					if ImGui.MenuItem('looted##') then
-						mq.cmdf('/hidecorpse looted')
+						mq.cmdf('/hidecorpses looted')
 					end
 					if ImGui.MenuItem('all##') then
-						mq.cmdf('/hidecorpse all')
+						mq.cmdf('/hidecorpses all')
 					end
 					if ImGui.MenuItem('none##') then
-						mq.cmdf('/hidecorpse none')
+						mq.cmdf('/hidecorpses none')
 					end
 					ImGui.EndMenu()
 				end
@@ -530,7 +534,10 @@ end
 function guiLoot.lootedReport_GUI()
 	--- Report Window
 	ImGui.SetNextWindowSize(300, 200, ImGuiCond.FirstUseEver)
-	if changed and mq.TLO.Plugin('mq2dannet').IsLoaded() and guiLoot.caller == 'lootnscoot' then
+	if changed and client.isHailstone() and guiLoot.caller == 'lootnscoot' then
+		guiLoot.reloadOthers = true
+		changed = false
+	elseif changed and mq.TLO.Plugin('mq2dannet').IsLoaded() and guiLoot.caller == 'lootnscoot' then
 		mq.cmdf('/dgae /lootutils reload')
 		changed = false
 	end
@@ -617,7 +624,7 @@ function guiLoot.lootedReport_GUI()
 				end
 
 				if ImGui.Selectable(itemName .. "##" .. rowID, false, ImGuiSelectableFlags.SpanAllColumns) then
-					mq.cmdf('/executelink %s', itemLink)
+					client.showItemLink(itemLink)
 				end
 
 				if guiLoot.imported then
@@ -857,7 +864,7 @@ end
 
 function guiLoot.RegisterActor()
 	guiLoot.actor = Actors.register('looted', function(message)
-		local lootEntry = message()
+		local lootEntry = client.integers(message())
 		if guiLoot.MailBox == nil then
 			guiLoot.MailBox = {}
 		end

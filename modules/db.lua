@@ -1,5 +1,5 @@
 local mq              = require('mq')
-local Files           = require('mq.Utils')
+local client          = require('modules.client')
 local SQLite3         = require 'lsqlite3'
 local actors          = require('modules.actor')
 local settings        = require('modules.settings')
@@ -13,14 +13,14 @@ end
 local LNS_DB      = { _version = '0.1', PreparedStatements = {}, }
 
 -- paths
-local resourceDir = mq.TLO.MacroQuest.Path('resources')() .. "/"
-LNS_DB.RulesDB    = string.format('%s/LootNScoot/%s/AdvLootRules.db', resourceDir, settings.EqServer)
-LNS_DB.ItemsDB    = string.format('%s/LootNScoot/%s/Items.db', resourceDir, settings.EqServer)
-LNS_DB.HistoryDB  = string.format('%s/LootNScoot/%s/LootHistory.db', resourceDir, settings.EqServer)
+local resourceDir = client.databaseDir()
+LNS_DB.RulesDB    = string.format('%s/LootNScoot/%s/AdvLootRules.db', resourceDir, settings.ServerFolder)
+LNS_DB.ItemsDB    = string.format('%s/LootNScoot/%s/Items.db', resourceDir, settings.ServerFolder)
+LNS_DB.HistoryDB  = string.format('%s/LootNScoot/%s/LootHistory.db', resourceDir, settings.ServerFolder)
 
 local LNS
 
-if not Files.File.Exists(LNS_DB.RulesDB) then
+if not client.fileExists(LNS_DB.RulesDB) then
     -- touch path to create the directory
     mq.pickle(LNS_DB.RulesDB .. "touch", {})
 end
@@ -1114,7 +1114,7 @@ end
 
 
 function LNS_DB.ImportOldRulesDB(path)
-    if not Files.File.Exists(path) then
+    if not client.fileExists(path) then
         Logger.Error(guiLoot.console, "loot.ImportOldRulesDB() \arFile not found: \at%s\ax", path)
         return
     end

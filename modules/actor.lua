@@ -1,6 +1,7 @@
 local mq              = require('mq')
 local Actors          = require('actors')
 local settings        = require('modules.settings')
+local client          = require('modules.client')
 local guiLoot         = require('modules.loot_hist')
 local success, Logger = pcall(require, 'lib.Logger')
 if not success then
@@ -22,7 +23,7 @@ end
 ------------------------------------
 
 local function callback(message)
-    local lootMessage = message()
+    local lootMessage = client.integers(message())
     local server      = lootMessage.Server and lootMessage.Server or (lootMessage.server or 'NULL')
     if server ~= settings.EqServer and server ~= 'NULL' then return end -- if they sent the server name then only answer if it matches our server
 
@@ -314,6 +315,19 @@ local function callback(message)
         settings.TempSettings.UpdateSettings = true
         Logger.Debug(guiLoot.console, dbgTbl)
 
+        return
+    end
+
+    if action == 'group_command' and who ~= settings.MyName then
+        -- run from the main loop, since these commands wait for windows and actor handlers can't
+        if mq.TLO.Group.Member(who)() then
+            settings.TempSettings.GroupCommand = { command = lootMessage.command, targetID = lootMessage.targetID, }
+        end
+        return
+    end
+
+    if action == 'reload_settings' and who ~= settings.MyName then
+        settings.TempSettings.GroupCommand = { command = 'reload', }
         return
     end
 

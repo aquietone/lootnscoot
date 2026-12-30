@@ -1,5 +1,7 @@
 local mq              = require('mq')
-local Icons           = require('mq.ICONS')
+local client          = require('modules.client')
+local ImGui           = client.ImGui
+local Icons           = require('mq.Icons')
 local actors          = require('modules.actor')
 local perf            = require('modules.performance')
 local settings        = require('modules.settings')
@@ -9,13 +11,21 @@ if not success then
     return
 end
 
+-- flags which Hailstone doesn't have are ignored there
+local ImGuiChildFlags                = client.flags(ImGuiChildFlags, { Border = 1, })
+local ImGuiTabBarFlags               = client.flags(ImGuiTabBarFlags)
+local ImGuiTableColumnFlags          = client.flags(ImGuiTableColumnFlags)
+local ImGuiDir                       = client.flags(ImGuiDir)
+local ImGuiTableFlags                = client.flags(ImGuiTableFlags)
+local ImGuiKey                       = client.keys()
+
 local LNS_UI                         = { _version = '0.1', }
 
 -- gui
 local fontScale                      = 1
 local iconSize                       = 16
 local tempValues                     = {}
-local iconAnimation                  = mq.FindTextureAnimation('A_DragItem')
+local iconAnimation                  = client.itemIcons()
 local EQ_ICON_OFFSET                 = 500
 local showSettings                   = false
 local enteredSafeZone                = false
@@ -169,9 +179,7 @@ function LNS_UI.Draw_item_tooltip(itemID)
         ImGui.Text("Click to copy item Name to clipboard")
         ImGui.EndTooltip()
         if ImGui.IsMouseClicked(ImGuiMouseButton.Left) then
-            ImGui.LogToClipboard()
-            ImGui.LogText(itemData.Name)
-            ImGui.LogFinish()
+            client.copyText(itemData.Name)
         end
     end
     ImGui.Text("Item ID: ")
@@ -182,9 +190,7 @@ function LNS_UI.Draw_item_tooltip(itemID)
         ImGui.Text("Click to copy item ID to clipboard")
         ImGui.EndTooltip()
         if ImGui.IsMouseClicked(ImGuiMouseButton.Left) then
-            ImGui.LogToClipboard()
-            ImGui.LogText(itemData.ID)
-            ImGui.LogFinish()
+            client.copyText(itemData.ID)
         end
     end
     local cursorX = ImGui.GetCursorPosX()
@@ -965,6 +971,24 @@ function LNS_UI.drawIcon(iconID, iconSize)
     end
 end
 
+---Have the other group members target our target and run a /lns command
+---@param gCmd string Group channel command
+---@param command string /lns command to send through the group channel
+---@param actorCommand string /lns command to send with actors on Hailstone, which has no group channel commands or /multiline
+function LNS_UI.groupCommand(gCmd, command, actorCommand)
+    if client.isHailstone() then
+        actors.Send({
+            who = settings.MyName,
+            action = 'group_command',
+            command = actorCommand,
+            targetID = mq.TLO.Target.ID() or 0,
+            Server = settings.EqServer,
+        })
+        return
+    end
+    mq.cmdf(string.format('%s /multiline ; /target %s; /timed 5; /lns %s', gCmd, mq.TLO.Target.CleanName(), command))
+end
+
 ---comment
 ---@param label string Menu Item Display Label
 ---@param setting_name string Setting Name in settings.Settings
@@ -1025,23 +1049,23 @@ function LNS_UI.guiExport()
             if ImGui.BeginMenu('Group Commands##imported') then
                 -- Add menu items here
                 if ImGui.MenuItem("Sell Stuff##group") then
-                    mq.cmdf(string.format('%s /multiline ; /target %s; /timed 5; /lns sellstuff', gCmd, mq.TLO.Target.CleanName()))
+                    LNS_UI.groupCommand(gCmd, 'sellstuff', 'sellstuff')
                 end
 
                 if ImGui.MenuItem('Restock Items##group') then
-                    mq.cmdf(string.format('%s /multiline ; /target %s; /timed 5; /lns restock', gCmd, mq.TLO.Target.CleanName()))
+                    LNS_UI.groupCommand(gCmd, 'restock', 'restock')
                 end
 
                 if ImGui.MenuItem("Tribute Stuff##group") then
-                    mq.cmdf(string.format('%s /multiline ; /target %s; /timed 5; /lns tributestuff', gCmd, mq.TLO.Target.CleanName()))
+                    LNS_UI.groupCommand(gCmd, 'tributestuff', 'tributestuff')
                 end
 
                 if ImGui.MenuItem("Bank##group") then
-                    mq.cmdf(string.format('%s /multiline ; /target %s; /timed 5; /lns bank', gCmd, mq.TLO.Target.CleanName()))
+                    LNS_UI.groupCommand(gCmd, 'bank', 'bankstuff')
                 end
 
                 if ImGui.MenuItem("Cleanup##group") then
-                    mq.cmdf(string.format('%s /multiline ; /target %s; /timed 5; /lns cleanup', gCmd, mq.TLO.Target.CleanName()))
+                    LNS_UI.groupCommand(gCmd, 'cleanup', 'cleanup')
                 end
 
                 ImGui.EndMenu()
@@ -1136,7 +1160,7 @@ function LNS_UI.drawNewItemsTable()
                         ImGui.Text("Right Click to Pop Open Details window.")
                         ImGui.EndTooltip()
                         if ImGui.IsMouseClicked(0) then
-                            mq.cmdf('/executelink %s', item.Link)
+                            client.showItemLink(item.Link)
                         elseif ImGui.IsItemClicked(ImGuiMouseButton.Right) then
                             settings.TempSettings.Popped[itemID] = true
                         end
@@ -1364,7 +1388,7 @@ function LNS_UI.drawTabbedTable(label)
                     settings.TempSettings.ModifyItemSetting = "Ask"
                     settings.TempSettings['Search' .. varSub] = itemCursor.Name()
                     tempValues = {}
-                    mq.cmdf("/autoinv")
+                    mq.cmdf("/autoinventory")
                 end
             end
         end
@@ -1379,7 +1403,7 @@ function LNS_UI.drawTabbedTable(label)
         ImGui.PopID()
         if ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort) and mq.TLO.Cursor() then
             settings.TempSettings['Search' .. varSub] = mq.TLO.Cursor()
-            mq.cmdf("/autoinv")
+            mq.cmdf("/autoinventory")
         end
 
         ImGui.SameLine()
@@ -1649,7 +1673,7 @@ function LNS_UI.drawTabbedTable(label)
                         if ImGui.IsItemHovered() then
                             LNS_UI.DrawRuleToolTip(itemName, setting, classes:upper())
                             if ImGui.IsMouseClicked(0) then
-                                mq.cmdf('/executelink %s', itemLink)
+                                client.showItemLink(itemLink)
                             elseif ImGui.IsItemClicked(ImGuiMouseButton.Right) then
                                 settings.TempSettings.Popped[itemID] = true
                             end
@@ -1660,7 +1684,7 @@ function LNS_UI.drawTabbedTable(label)
                         if ImGui.IsItemHovered() then
                             LNS_UI.DrawRuleToolTip(itemName, setting, classes:upper())
                             if ImGui.IsMouseClicked(0) then
-                                mq.cmdf('/executelink %s', itemLink)
+                                client.showItemLink(itemLink)
                             elseif ImGui.IsItemClicked(ImGuiMouseButton.Right) then
                                 settings.TempSettings.Popped[itemID] = true
                             end
@@ -1673,7 +1697,7 @@ function LNS_UI.drawTabbedTable(label)
                         if ImGui.IsItemHovered() then
                             LNS_UI.DrawRuleToolTip(itemName, setting, classes:upper())
                             if ImGui.IsMouseClicked(0) then
-                                mq.cmdf('/executelink %s', itemLink)
+                                client.showItemLink(itemLink)
                             elseif ImGui.IsItemClicked(ImGuiMouseButton.Right) then
                                 settings.TempSettings.Popped[itemID] = true
                             end
@@ -1690,7 +1714,7 @@ function LNS_UI.drawTabbedTable(label)
                         if ImGui.IsItemHovered() then
                             LNS_UI.DrawRuleToolTip(itemName, setting, classes:upper())
                             if ImGui.IsMouseClicked(0) then
-                                mq.cmdf('/executelink %s', itemLink)
+                                client.showItemLink(itemLink)
                             elseif ImGui.IsItemClicked(ImGuiMouseButton.Right) then
                                 settings.TempSettings.Popped[itemID] = true
                             end
@@ -1732,7 +1756,7 @@ function LNS_UI.drawItemsTables()
             ImGui.PopID()
             if ImGui.IsItemHovered() and mq.TLO.Cursor() ~= nil then
                 settings.TempSettings.NewBuyItem = mq.TLO.Cursor()
-                mq.cmdf("/autoinv")
+                mq.cmdf("/autoinventory")
             end
 
             ImGui.SameLine()
@@ -1925,7 +1949,7 @@ function LNS_UI.drawItemsTables()
                             LNS.addToItemDB(mq.TLO.Cursor)
                             settings.TempSettings['SearchItems'] = mq.TLO.Cursor()
                             Logger.Info(LNS.guiLoot.console, "Added Item to DB: %s", mq.TLO.Cursor.Name())
-                            mq.cmdf("/autoinv")
+                            mq.cmdf("/autoinventory")
                         end
                     end
                 end
@@ -1947,7 +1971,7 @@ function LNS_UI.drawItemsTables()
 
                 if ImGui.IsItemHovered(ImGuiHoveredFlags.DelayShort) and mq.TLO.Cursor() then
                     settings.TempSettings.SearchItems = mq.TLO.Cursor.Name()
-                    mq.cmdf("/autoinv")
+                    mq.cmdf("/autoinventory")
                 end
                 ImGui.SameLine()
 
@@ -2166,7 +2190,7 @@ example {hp>=500, name~robe} this will return items with 500 + Hp and has robe i
                             ImGui.EndTooltip()
                             if ImGui.IsMouseClicked(0) then
                                 -- if ImGui.SmallButton(Icons.FA_EYE .. "##" .. itemID) then
-                                mq.cmdf('/executelink %s', item.Link)
+                                client.showItemLink(item.Link)
                             elseif ImGui.IsItemClicked(ImGuiMouseButton.Right) then
                                 settings.TempSettings.Popped[id] = true
                             end
@@ -2396,7 +2420,7 @@ end
 function LNS_UI.drawRuleRadioButton(setting, idx, selectedIdx)
     local buttonText = setting
     local posX, posY = ImGui.GetCursorPos()
-    if idx == selectedIdx then
+    if idx == selectedIdx and ImGui.GetWindowDrawList then
         ImGui.SetCursorPos(posX + 20, posY - 2)
         -- highlight with a colored square as a background color if selectedIdx == idx
 
@@ -2532,6 +2556,18 @@ function LNS_UI.DrawToggle(id, value, on_color, off_color, height, width)
             clicked = true
         end
         ImGui.SameLine()
+    end
+
+    if not ImGui.GetWindowDrawList then
+        local newValue = ImGui.Checkbox('##toggle' .. id, value or false)
+        if ImGui.IsItemHovered() and not LNS_UI.DrawToolTip(settings.Tooltips[label]) then
+            LNS_UI.DrawToolTip(settings.Tooltips[id:gsub("##", "")])
+        end
+        if newValue ~= (value or false) then
+            value = newValue
+            clicked = true
+        end
+        return value, clicked
     end
 
     local draw_list = ImGui.GetWindowDrawList()
@@ -3008,7 +3044,7 @@ function LNS_UI.RenderMasterLooterWindow()
                         ImGui.TableNextColumn()
 
                         if ImGui.SmallButton(item .. "##ExecLink" .. cID .. item) then
-                            mq.cmdf("/executelink %s", itemData.Link)
+                            client.showItemLink(itemData.Link)
                         end
 
                         if ImGui.BeginTable("ItemDetails", 3, bit32.bor(ImGuiTableFlags.Borders)) then
@@ -3318,7 +3354,7 @@ item_link = row.link or 'NULL',
 
                     ImGui.TableNextColumn()
                     if ImGui.Selectable(data.item_name .. "##" .. id, false) then
-                        mq.cmdf('/executelink %s', data.item_link)
+                        client.showItemLink(data.item_link)
                     end
 
                     ImGui.TableNextColumn()
@@ -3556,7 +3592,7 @@ function LNS_UI.DrawRecord(tableToDraw)
                     ImGui.TableNextColumn()
                     ImGui.Text(item.Item)
                     if ImGui.IsItemHovered() and ImGui.IsItemClicked(0) then
-                        mq.cmdf('/executelink %s', item.Link)
+                        client.showItemLink(item.Link)
                     end
                     ImGui.TableNextColumn()
                     ImGui.TextColored(ImVec4(1.000, 0.557, 0.000, 1.000), item.Looter)
@@ -3587,7 +3623,13 @@ local function RenderBtn()
 
     ImGui.PushStyleVar(ImGuiStyleVar.WindowPadding, ImVec2(9, 9))
     ImGui.PushStyleVar(ImGuiStyleVar.WindowRounding, 0)
-    local openBtn, showBtn = ImGui.Begin(string.format("LootNScoot##Mini"), true,
+    local windowName = "LootNScoot##Mini"
+    if client.isHailstone() then
+        -- Start to the left of the main window, which would otherwise open on top of the button
+        windowName = "LootNScoot##MiniButton"
+        ImGui.SetNextWindowPos(4, 60, ImGuiCond.FirstUseEver)
+    end
+    local openBtn, showBtn = ImGui.Begin(windowName, true,
         bit32.bor(ImGuiWindowFlags.AlwaysAutoResize, ImGuiWindowFlags.NoTitleBar, ImGuiWindowFlags.NoCollapse,
                 ImGuiWindowFlags.NoFocusOnAppearing))
     if not openBtn then
@@ -3606,11 +3648,23 @@ local function RenderBtn()
             iconAnimation:SetTextureCell(1436 - EQ_ICON_OFFSET) -- red gem
             btnLbl = 'Paused##LNSBtn'
         end
-        ImGui.DrawTextureAnimation(iconAnimation, 34, 34, true)
+        if client.isHailstone() then
+            -- no icon to show through an invisible button, so color a visible one
+            local color = ImVec4(0.25, 0.35, 0.5, 1)
+            if LNS.PauseLooting then
+                color = ImVec4(0.7, 0.1, 0.1, 1)
+            elseif LNS.NewItemsCount > 0 then
+                color = ImVec4(0.6, 0.45, 0.05, 1)
+            end
+            btnLbl = 'LNS##LNSBtn'
+            ImGui.PushStyleColor(ImGuiCol.Button, color)
+        else
+            ImGui.DrawTextureAnimation(iconAnimation, 34, 34, true)
 
-        -- draw invis button over icoon
-        ImGui.SetCursorScreenPos(cursorX, cursorY)
-        ImGui.PushStyleColor(ImGuiCol.Button, ImVec4(0, 0, 0, 0))
+            -- draw invis button over icoon
+            ImGui.SetCursorScreenPos(cursorX, cursorY)
+            ImGui.PushStyleColor(ImGuiCol.Button, ImVec4(0, 0, 0, 0))
+        end
         ImGui.PushStyleColor(ImGuiCol.ButtonHovered, ImVec4(1.0, 0.5, 0.2, 0.5))
         ImGui.PushStyleColor(ImGuiCol.ButtonActive, ImVec4(0, 0, 0, 0))
         if ImGui.Button(btnLbl, ImVec2(34, 34)) then
@@ -3642,7 +3696,7 @@ local function RenderBtn()
         end
 
         -- ctrl right click toggle option
-        if (ImGui.IsKeyDown(ImGuiMod.Ctrl) and ImGui.IsMouseClicked(2)) then
+        if (ImGuiMod and ImGui.IsKeyDown(ImGuiMod.Ctrl) and ImGui.IsMouseClicked(2)) then
             LNS.ShowUI = not LNS.ShowUI
         end
     end
@@ -3727,10 +3781,12 @@ function LNS_UI.RenderMainUI()
                 end
             end
 
-            ImGui.SameLine()
+            if perf.Available then
+                ImGui.SameLine()
 
-            if ImGui.SmallButton(string.format('%s Perf', Icons.FA_AREA_CHART)) then
-                perf.EnablePerfMonitoring = not perf.EnablePerfMonitoring
+                if ImGui.SmallButton(string.format('%s Perf', Icons.FA_AREA_CHART)) then
+                    perf.EnablePerfMonitoring = not perf.EnablePerfMonitoring
+                end
             end
 
             ImGui.Spacing()

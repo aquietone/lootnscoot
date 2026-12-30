@@ -16,14 +16,17 @@ Write.loglevels = {
 
 Write.callstringlevel = Write.loglevels['debug'].level
 
+-- Hailstone has no package table, and scripts there always run inside the client.
+local inMQ = package == nil or package.loaded['mq'] ~= nil
+
 local function Terminate()
-    if package.loaded['mq'] then mq.exit() end
+    if inMQ then require('mq').exit() end
     os.exit()
 end
 
 local function GetColorStart(paramLogLevel)
     if Write.usecolors then
-        if package.loaded['mq'] then return Write.loglevels[paramLogLevel].mqcolor end
+        if inMQ then return Write.loglevels[paramLogLevel].mqcolor end
         return Write.loglevels[paramLogLevel].color
     end
     return ''
@@ -31,7 +34,7 @@ end
 
 local function GetColorEnd()
     if Write.usecolors then
-        if package.loaded['mq'] then
+        if inMQ then
             return '\ax'
         end
         return '\27[0m'

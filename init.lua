@@ -2,9 +2,9 @@
 -- -@diagnostic disable: undefined-field
 
 local mq              = require 'mq'
+local client          = require('modules.client')
 local PackageMan      = require('mq.PackageMan')
 local sql             = PackageMan.Require('lsqlite3')
-local Files           = require('mq.Utils')
 local success, Logger = pcall(require, 'lib.Logger')
 local actors          = require('modules.actor')
 local db              = require('modules.db')
@@ -15,8 +15,8 @@ local settings        = require('modules.settings')
 local ui              = require('modules.ui')
 -- local MasterLooter = require('MasterLooter')
 
--- check for Nav
-if not mq.TLO.Plugin("MQ2Nav").IsLoaded() then
+-- check for Nav. Hailstone has navigation built in and no plugin for it.
+if not client.isHailstone() and not mq.TLO.Plugin("MQ2Nav").IsLoaded() then
     print("\arWARNING!!\ax \ayMQ2Nav\ax is \arNOT\ax loaded. \ayPlease Load `/plugin Nav` and try again.")
     mq.exit()
 end
@@ -25,8 +25,8 @@ if not success then
     printf('\arERROR: Write.lua could not be loaded\n%s\ax', Logger)
     return
 end
-local SettingsFile                      = string.format('%s/LootNScoot/%s/%s.lua', mq.configDir, settings.EqServer, settings.MyName)
-local lootDBUpdateFile                  = string.format('%s/LootNScoot/%s/DB_Updated.lua', mq.configDir, settings.EqServer)
+local SettingsFile                      = string.format('%s/LootNScoot/%s/%s.lua', mq.configDir, settings.ServerFolder, settings.MyName)
+local lootDBUpdateFile                  = string.format('%s/LootNScoot/%s/DB_Updated.lua', mq.configDir, settings.ServerFolder)
 local zoneID                            = 0
 local ProcessItemsState                 = nil
 local reportPrefixEQChat                = '/%s '
@@ -445,7 +445,7 @@ function LNS.loadSettings(firstRun)
     local needSave     = false
     local tmpSettings  = {}
 
-    if not Files.File.Exists(SettingsFile) then
+    if not client.fileExists(SettingsFile) then
         Logger.Warn(LNS.guiLoot.console, "Settings file not found, creating it now.")
         needSave = true
         mq.pickle(SettingsFile, settings.Settings)
@@ -454,7 +454,7 @@ function LNS.loadSettings(firstRun)
     end
     -- check if the DB structure needs updating
 
-    if not Files.File.Exists(lootDBUpdateFile) then
+    if not client.fileExists(lootDBUpdateFile) then
         tmpSettings.Version = _Version
         needSave            = true
         mq.pickle(lootDBUpdateFile, { version = _Version, })
@@ -549,11 +549,11 @@ function LNS.checkCursor()
         -- or no slot of appropriate size
         if mq.TLO.Me.FreeInventory() == 0 or mq.TLO.Cursor() == currentItem then
             if settings.Settings.SpamLootInfo then Logger.Warn(LNS.guiLoot.console, 'Inventory full, item stuck on cursor') end
-            mq.cmdf('/autoinv')
+            mq.cmdf('/autoinventory')
             return
         end
         currentItem = mq.TLO.Cursor()
-        mq.cmdf('/autoinv')
+        mq.cmdf('/autoinventory')
         mq.delay(3000, function() return not mq.TLO.Cursor() end)
     end
 end
@@ -585,6 +585,13 @@ function LNS.report(message, ...)
 end
 
 function LNS.doReport(message, ...)
+    if client.isMissingChannel(settings.Settings.LootChannel) then
+        -- other characters running lootnscoot still get the looted items through actors
+        local text = select('#', ...) > 0 and string.format(message, ...) or message
+        printf('\a-t[\ax\ayLootUtils\ax\a-t]\ax %s', text)
+        if LNS.guiLoot.console ~= nil then LNS.guiLoot.console:AppendText(text) end
+        return
+    end
     local prefixWithChannel = not eqChatChannels[settings.Settings.LootChannel] and reportPrefix:format(settings.Settings.LootChannel, mq.TLO.Time()) or
         reportPrefixEQChat:format(settings.Settings.LootChannel)
     mq.cmdf(prefixWithChannel .. message, ...)
@@ -629,12 +636,12 @@ function LNS.setupEvents()
 end
 
 function LNS.InCombat()
-    if mq.TLO.Me.CombatState():lower() == "combat" then return true end
+    if (mq.TLO.Me.CombatState() or ''):lower() == "combat" then return true end
 
     local xtCount = mq.TLO.Me.XTarget() or 0
     for i = 1, xtCount do
         local xtarg = mq.TLO.Me.XTarget(i)
-        if xtarg and xtarg.ID() > 0 and not xtarg.Dead() and (xtarg.Aggressive() or xtarg.TargetType():lower() == "auto hater") then
+        if xtarg and (xtarg.ID() or 0) > 0 and not xtarg.Dead() and (xtarg.Aggressive() or (xtarg.TargetType() or ''):lower() == "auto hater") then
             return true
         end
     end
@@ -940,7 +947,7 @@ function LNS.commandHandler(...)
             Logger.Info(LNS.guiLoot.console, "Setting \ay%s\ax to \ay%s\ax", item.Name(), val)
         elseif command == 'quit' or command == 'exit' then
             printf('LootNScoot stopping due to quit command received.')
-            mq.cmdf('/dg /pop 1 [%s] LootNScoot exiting due to quit command received.', mq.TLO.Me.CleanName())
+            client.popAll('1 [%s] LootNScoot exiting due to quit command received.', mq.TLO.Me.CleanName())
             LNS.Terminate = true
         end
         if command == 'buy' and mq.TLO.Cursor() ~= nil then
@@ -1016,7 +1023,7 @@ end
 function LNS.CheckBags()
     if settings.Settings.SaveBagSlots == nil then return false end
     -- Logger.Warn(loot.guiLoot.console,"\agBag CHECK\ax free: \at%s\ax, save: \ag%s\ax", mq.TLO.Me.FreeInventory(), loot.Settings.SaveBagSlots)
-    areFull = mq.TLO.Me.FreeInventory() <= settings.Settings.SaveBagSlots
+    areFull = (mq.TLO.Me.FreeInventory() or 0) <= settings.Settings.SaveBagSlots
 end
 
 function LNS.eventCantLoot()
@@ -1026,6 +1033,12 @@ end
 function LNS.eventNoSlot()
     -- we don't have a slot big enough for the item on cursor. Dropping it to the ground.
     local cantLootItemName = mq.TLO.Cursor()
+    if not client.canDrop() then
+        if not cantLootItemName then return end
+        LNS.PauseLooting = true
+        LNS.report("\ay[WARN]\arNo bag space for %s, so it is still on the cursor. Looting is paused, use /lns resume when it is put away.\ax", cantLootItemName)
+        return
+    end
     mq.cmdf('/drop')
     mq.delay(1)
     LNS.report("\ay[WARN]\arI can't loot %s, dropping it on the ground!\ax", cantLootItemName)
@@ -1303,8 +1316,8 @@ function LNS.GetItemFromDB(itemName, itemID, rules, exact)
         local ConditionalClauses = itemName:sub(2, -2)
 
         -- Handles multiple conditions {hp>=1000, name~"words of" | name~"rune of" | name~"pg."} treates pipes as OR and comma's as AND for compiling the query
-        for clause in ConditionalClauses:gmatch("[^,]+") do
-            clause = clause:match("^%s*(.-)%s*$") -- trim spaces
+        for rawClause in ConditionalClauses:gmatch("[^,]+") do
+            local clause = rawClause:match("^%s*(.-)%s*$") -- trim spaces
             if clause:find("|") then
                 local orGroup = {}
                 for or_clause in clause:gmatch("[^|]+") do
@@ -1458,7 +1471,7 @@ function LNS.addToItemDB(item)
         Tradeskills        = item.Tradeskills(),
         Quest              = item.Quest(),
         Lore               = item.Lore(),
-        Augment            = item.AugType() > 0,
+        Augment            = (item.AugType() or 0) > 0,
         Stackable          = item.Stackable(),
         Value              = LNS.valueToCoins(value) or 0,
         Tribute            = item.Tribute() or 0,
@@ -1741,9 +1754,9 @@ end
 function LNS.Get_worn_slots(item)
     local SlotsString = ""
     local tmp = {}
-    for i = 1, item.WornSlots() do
+    for i = 1, item.WornSlots() or 0 do
         local slotID = item.WornSlot(i)() or '-1'
-        tmp[equipSlots[tonumber(slotID)]] = true
+        tmp[equipSlots[tonumber(slotID)] or tostring(slotID)] = true
     end
     for slotID, _ in pairs(tmp) do
         SlotsString = SlotsString .. slotID .. " "
@@ -1854,7 +1867,7 @@ function LNS.Get_item_data(item)
         HealAmount = item.HealAmount() or 0,
         SpellDamage = item.SpellDamage() or 0,
         StunResist = item.StunResist() or 0,
-        CanUse = item.CanUse() or false,
+        CanUse = client.canUse(item),
 
         --restrictions
         isNoDrop = item.NoDrop() or false,
@@ -1862,7 +1875,7 @@ function LNS.Get_item_data(item)
         isNoTrade = item.NoTrade() or false,
         isAttuneable = item.Attuneable() or false,
         isLore = item.Lore() or false,
-        isEvolving = (item.Evolving.ExpPct() > 0 and item.Evolving.ExpOn()) or false,
+        isEvolving = ((item.Evolving.ExpPct() or 0) > 0 and item.Evolving.ExpOn()) or false,
         isMagic = item.Magic() or false,
 
         -- evolution
@@ -1932,7 +1945,7 @@ function LNS.addNewItem(corpseItem, itemRule, itemLink, corpseID, addDB)
         Icon       = corpseItem.Icon(),
         Lore       = corpseItem.Lore(),
         Tradeskill = corpseItem.Tradeskills(),
-        Aug        = corpseItem.AugType() > 0,
+        Aug        = (corpseItem.AugType() or 0) > 0,
         Stackable  = corpseItem.Stackable(),
         MaxStacks  = corpseItem.StackSize() or 0,
         SellPrice  = LNS.valueToCoins(corpseItem.Value()),
@@ -1970,7 +1983,7 @@ function LNS.addNewItem(corpseItem, itemRule, itemLink, corpseID, addDB)
         link       = itemLink,
         lore       = corpseItem.Lore(),
         icon       = corpseItem.Icon(),
-        aug        = corpseItem.AugType() > 0 and true or false,
+        aug        = (corpseItem.AugType() or 0) > 0 and true or false,
         noDrop     = isNoDrop,
         tradeskill = corpseItem.Tradeskills(),
         stackable  = corpseItem.Stackable(),
@@ -2136,11 +2149,11 @@ end
 
 function LNS.retrieveClassList(item)
     local classList = ""
-    local numClasses = item.Classes()
+    local numClasses = item.Classes() or 0
     if numClasses == 0 then return 'None' end
     if numClasses < 16 then
         for i = 1, numClasses do
-            classList = string.format("%s %s", classList, item.Class(i).ShortName():lower())
+            classList = string.format("%s %s", classList, (item.Class(i).ShortName() or ''):lower())
         end
     elseif numClasses == 16 then
         classList = "All"
@@ -2173,7 +2186,7 @@ function LNS.retrieveRaceList(item)
     local numRaces = item.Races() or 16
     if numRaces < 16 then
         for i = 1, numRaces do
-            local raceName = racesShort[item.Race(i).Name()] or ''
+            local raceName = racesShort[item.Race(i).Name() or ''] or ''
             raceList = string.format("%s %s", raceList, raceName)
         end
     else
@@ -2300,12 +2313,12 @@ function LNS.checkWearable(isEquippable, decision, ruletype, nodrop, newrule, is
         if ruletype ~= 'Personal' and ((settings.Settings.CanWear and (decision == 'Keep' or decision == 'CanUse')) or
                 -- (decision == 'Keep' or decision == 'CanUse') or (nodrop and newrule)) then
                 (decision == 'CanUse') or (nodrop and newrule)) then
-            if not item.CanUse() then
+            if not client.canUse(item) then
                 decision = 'Ignore'
                 iCanWear = false
                 msgTbl = {
                     Check = "Check Decision \ax\agWEARABLE",
-                    CanUse = item.CanUse() or false,
+                    CanUse = false,
                     Decision = decision,
                 }
                 Logger.Debug(LNS.guiLoot.console, msgTbl)
@@ -2888,6 +2901,10 @@ function LNS.lootItem(mq_item, index, doWhat, button, qKeep, cantWear)
 
     -- clear cursor items before looting item
     LNS.checkCursor()
+    if mq.TLO.Cursor() and not client.canDrop() then
+        Logger.Warn(LNS.guiLoot.console, "lootItem(): %s is still on the cursor, can not loot: %s", mq.TLO.Cursor(), itemName)
+        return
+    end
 
     -- Check to see if we are allowed to loot this item
     if shouldLootActions[actionToTake] then
@@ -2898,7 +2915,7 @@ function LNS.lootItem(mq_item, index, doWhat, button, qKeep, cantWear)
         end
         Logger.Info(LNS.guiLoot.console, "lootItem(): \agLooting\ax item: \at%s\ax with action: \ay%s", itemName, actionToTake)
         mq.delay(1)
-        mq.cmdf('/nomodkey /shift /itemnotify loot%s %s', index, button)
+        mq.cmdf('/nomodkey /shiftkey /itemnotify loot%s %s', index, button)
         mq.delay(1) -- Small delay to ensure command execution.
 
         mq.delay(5000, function()
@@ -2951,7 +2968,7 @@ function LNS.lootItem(mq_item, index, doWhat, button, qKeep, cantWear)
             eval = isPersonalItem == true and 'Personal Quest' or eval
             if type(eval) == 'boolean' then eval = 'Ask' end
 
-            local countHave = mq.TLO.FindItemCount(itemName)() + mq.TLO.FindItemBankCount(itemName)()
+            local countHave = (mq.TLO.FindItemCount(itemName)() or 0) + (mq.TLO.FindItemBankCount(itemName)() or 0)
             LNS.report("\awQuest Item:\ag %s \awCount:\ao %s \awof\ag %s", itemLink, tostring(countHave), qKeep)
             Logger.Info(LNS.guiLoot.console, string.format("\awQuest Item:\ag %s \awCount:\ao %s \awof\ag %s", itemLink, countHave, qKeep))
         else
@@ -3067,9 +3084,9 @@ function LNS.lootCorpse(corpseID)
     end
 
     if mq.TLO.Window('LootWnd').Open() and numItems > 0 then
-        if (mq.TLO.Corpse.DisplayName():lower() == mq.TLO.Me.DisplayName():lower() .. "'s corpse") then
+        if ((mq.TLO.Corpse.DisplayName() or ''):lower() == settings.MyName:lower() .. "'s corpse") then
             if settings.Settings.LootMyCorpse then
-                mq.cmdf('/lootall')
+                client.lootAll()
                 mq.delay("45s", function() return not mq.TLO.Window('LootWnd').Open() end)
             end
             return didLootMob
@@ -3268,7 +3285,7 @@ function LNS.lootMobs(limit)
         return false
     end
     -- check for normal, undead, animal invis should not see rogue sneak\hide
-    if mq.TLO.Me.Invis(1)() or mq.TLO.Me.Invis(2)() or mq.TLO.Me.Invis(3)() then
+    if client.isInvis() then
         Logger.Warn(LNS.guiLoot.console, "lootMobs(): You are Invis and we don't want to break it so skipping.")
         actors.FinishedLooting()
         return false
@@ -3287,15 +3304,15 @@ function LNS.lootMobs(limit)
 
 
     -- Logger.Debug(loot.guiLoot.console, 'lootMobs(): Entering lootMobs function.')
-    local deadCount      = mq.TLO.SpawnCount(string.format('npccorpse radius %s zradius %s', settings.Settings.CorpseRadius or 100, settings.Settings.CorpseZRadius or 50))()
+    local deadCount      = mq.TLO.SpawnCount(string.format('npccorpse radius %s zradius %s', settings.Settings.CorpseRadius or 100, settings.Settings.CorpseZRadius or 50))() or 0
     local mobsNearby     = mq.TLO.SpawnCount(string.format('npc xtarhater radius %s zradius %s', settings.Settings.MobsTooClose + settings.Settings.CorpseRadius,
-        settings.Settings.CorpseZRadius or 50))()
+        settings.Settings.CorpseZRadius or 50))() or 0
     local corpseList     = {}
     -- Logger.Debug(loot.guiLoot.console, 'lootMobs(): Found %s corpses in range.', deadCount)
 
     -- Handle looting of the player's own corpse
-    local pcCorpseFilter = string.format("pccorpse %s's radius %s zradius %s", mq.TLO.Me.CleanName(), settings.Settings.CorpseRadius, settings.Settings.CorpseZRadius or 50)
-    local myCorpseCount  = mq.TLO.SpawnCount(pcCorpseFilter)()
+    local pcCorpseFilter = string.format("pccorpse %s's radius %s zradius %s", mq.TLO.Me.CleanName() or settings.MyName, settings.Settings.CorpseRadius, settings.Settings.CorpseZRadius or 50)
+    local myCorpseCount  = mq.TLO.SpawnCount(pcCorpseFilter)() or 0
     local foundMine      = myCorpseCount > 0
 
     if not settings.Settings.LootMyCorpse and not settings.Settings.IgnoreMyNearCorpses and foundMine then
@@ -3314,10 +3331,10 @@ function LNS.lootMobs(limit)
                     corpse.DoTarget()
                     mq.delay(2000, function() return (mq.TLO.Target.ID() or 0) == corpse.ID() end)
                     mq.cmd("/corpse")
-                    mq.delay(2000, function() return mq.TLO.Target.Distance() <= 10 end)
-                    corpse.RightClick()
+                    mq.delay(2000, function() return (mq.TLO.Target.Distance() or 999) <= 10 end)
+                    mq.cmdf('/nomodkey /click right target')
                     mq.delay(2000, function() return mq.TLO.Window('LootWnd').Open() end)
-                    mq.cmdf('/lootall')
+                    client.lootAll()
                     mq.delay("45s", function() return not mq.TLO.Window('LootWnd').Open() end)
                 end
             end
@@ -3339,7 +3356,7 @@ function LNS.lootMobs(limit)
             if corpse() and not (LNS.lootedCorpses[corpse.ID()] and settings.Settings.CheckCorpseOnce) then
                 if not LNS.checkLockedCorpse(corpse.ID()) and
                     (mq.TLO.Navigation.PathLength('spawn id ' .. corpse.ID())() or 100) < settings.Settings.CorpseRadius then
-                    table.insert(corpseList, corpse)
+                    table.insert(corpseList, corpse.ID())
                 end
             end
         end
@@ -3362,9 +3379,10 @@ function LNS.lootMobs(limit)
         LNS.IsLooting = true
 
         Logger.Debug(LNS.guiLoot.console, 'lootMobs(): Attempting to loot \at%d\ax corpses.', #corpseList)
-        for _, corpse in ipairs(corpseList) do
+        -- keep IDs instead of NearestSpawn results, because the nearest corpse changes while moving between them
+        for _, corpseID in ipairs(corpseList) do
             local check = false
-            local corpseID = corpse.ID() or 0
+            local corpse = mq.TLO.Spawn(corpseID)
 
             if LNS.PauseLooting then
                 actors.FinishedLooting()
@@ -3377,7 +3395,7 @@ function LNS.lootMobs(limit)
             end
 
             -- Attempt to move and loot the corpse
-            if corpse.DisplayName() == mq.TLO.Me.DisplayName() .. "'s corpse" then
+            if corpse.DisplayName() == settings.MyName .. "'s corpse" then
                 Logger.Debug(LNS.guiLoot.console, 'lootMobs(): Pulling own corpse closer. Corpse ID: \ag%d', corpseID)
                 corpse.DoTarget()
                 mq.delay(1)
@@ -3592,7 +3610,7 @@ function LNS.goToVendor()
         return false
     end
     local vendorID = mq.TLO.Target.ID()
-    if mq.TLO.Target.Distance() > 15 then
+    if (mq.TLO.Target.Distance() or 0) > 15 then
         LNS.navToID(vendorID)
     end
     return true
@@ -3600,7 +3618,7 @@ end
 
 function LNS.openVendor()
     Logger.Debug(LNS.guiLoot.console, 'Opening merchant window')
-    mq.TLO.Target.RightClick()
+    mq.cmdf('/nomodkey /click right target')
     mq.delay(5000, function() return mq.TLO.Window('MerchantWnd').Open() end)
     mq.delay(500) -- give the item list time to populate
 
@@ -3620,7 +3638,7 @@ function LNS.SellToVendor(itemID, bag, slot, name)
         mq.delay(1000,
             function() return mq.TLO.Window("MerchantWnd/MW_Sell_Button").Enabled() and ((mq.TLO.Window("MerchantWnd/MW_SelectedItemLabel").Text() or "") == itemName) end)
         if mq.TLO.Window("MerchantWnd/MW_Sell_Button").Enabled() and mq.TLO.Window("MerchantWnd/MW_SelectedPriceLabel").Text() ~= "0c" then
-            mq.cmdf('/nomodkey /shiftkey /notify merchantwnd MW_Sell_Button leftmouseup')
+            mq.cmdf('/nomodkey /shiftkey /notify MerchantWnd MW_Sell_Button leftmouseup')
             mq.delay(5000, function() return (mq.TLO.Window("MerchantWnd/MW_SelectedItemLabel").Text() ~= itemName) end)
         end
     end
@@ -3636,8 +3654,8 @@ end
 
 function LNS.bankItem(itemID, bag, slot)
     local notify = slot == nil or slot == -1
-        and ('/shift /itemnotify %s leftmouseup'):format(bag)
-        or ('/shift /itemnotify in pack%s %s leftmouseup'):format(bag, slot)
+        and ('/shiftkey /itemnotify %s leftmouseup'):format(bag)
+        or ('/shiftkey /itemnotify in pack%s %s leftmouseup'):format(bag, slot)
     mq.cmdf(notify)
     mq.delay(10000, function() return mq.TLO.Cursor() ~= nil end)
     mq.cmdf('/notify BigBankWnd BIGB_AutoButton leftmouseup')
@@ -3672,15 +3690,16 @@ function LNS.RestockItems()
             Logger.Warn(LNS.guiLoot.console, "\arItem \ax%s \arnot found in vendor list\ax, skipping...", itemName)
             goto next_item
         end
-        local onHand = mq.TLO.FindItemCount(itemName)()
+        local onHand = mq.TLO.FindItemCount(itemName)() or 0
+        local failedBuys = 0
         local tmpQty = (qty - onHand > 0) and qty - onHand or 0
         Logger.Debug(LNS.guiLoot.console, "\agHave\ax: \at%s\ax \aoNeed\ax: \ay%s \ax\ayROW\ax: \at%s", onHand, tmpQty, rowNum)
         if tmpQty > 0 then
             ::need_more::
-            mq.TLO.Window("MerchantWnd/MW_ItemList").Select(rowNum)()
+            client.selectMerchantRow(rowNum)
             Logger.Debug(LNS.guiLoot.console, "\ayRestocking \ax%s \aoHave\ax: \at%s\ax \agBuying\ax: \ay%s", itemName, onHand, tmpQty)
-            mq.delay(3000, function() return mq.TLO.Window('MerchantWnd/MW_SelectedItemLabel').Text():lower() == itemName:lower() end)
-            if mq.TLO.Window('MerchantWnd/MW_SelectedItemLabel').Text():lower() ~= itemName:lower() then
+            mq.delay(3000, function() return (mq.TLO.Window('MerchantWnd/MW_SelectedItemLabel').Text() or ''):lower() == itemName:lower() end)
+            if (mq.TLO.Window('MerchantWnd/MW_SelectedItemLabel').Text() or ''):lower() ~= itemName:lower() then
                 Logger.Warn(LNS.guiLoot.console, "\arFailed\ax to select item: \ay%s\ax, retrying...", itemName)
                 if settings.TempSettings.RestockAttempts == nil then
                     settings.TempSettings.RestockAttempts = 0
@@ -3697,15 +3716,21 @@ function LNS.RestockItems()
             mq.delay(1)
             mq.delay(2000, function() return mq.TLO.Window("QuantityWnd").Open() or mq.TLO.FindItemCount(itemName)() > onHand end)
             if mq.TLO.Window("QuantityWnd").Open() then
-                mq.TLO.Window("QuantityWnd/QTYW_SliderInput").SetText(tostring(tmpQty))()
+                client.setQuantity(tmpQty)
                 mq.delay(200, function() return mq.TLO.Window("QuantityWnd/QTYW_SliderInput").Text() == tostring(tmpQty) end)
-                Logger.Info(LNS.guiLoot.console, "\agBuying\ay " .. mq.TLO.Window("QuantityWnd/QTYW_SliderInput").Text() .. "\at " .. itemName)
+                Logger.Info(LNS.guiLoot.console, "\agBuying\ay " .. tostring(mq.TLO.Window("QuantityWnd/QTYW_SliderInput").Text()) .. "\at " .. itemName)
                 mq.TLO.Window("QuantityWnd/QTYW_Accept_Button").LeftMouseUp()
                 mq.delay(2000, function() return not mq.TLO.Window("QuantityWnd").Open() end)
             end
             mq.delay(2000, function() return (onHand < mq.TLO.FindItemCount(itemName)()) end) -- delay before checking counts so things can update or we get into a loop of rebuying the same item
-            onHand = mq.TLO.FindItemCount(itemName)()
+            local newCount = mq.TLO.FindItemCount(itemName)() or 0
+            failedBuys = newCount > onHand and 0 or failedBuys + 1
+            onHand = newCount
             mq.delay(1)
+            if failedBuys >= 5 then
+                Logger.Warn(LNS.guiLoot.console, "\arFailed to buy\ax: \ay%s\ax after 5 attempts, skipping...", itemName)
+                goto next_item
+            end
 
             if onHand < qty then
                 Logger.Info(LNS.guiLoot.console, "\ayStack Max Size \axis \arLess\ax than \ax%s \aoHave\ax: \at%s\ax", qty, onHand)
@@ -3758,15 +3783,16 @@ function LNS.eventTribute(_, itemName)
 end
 
 function LNS.TributeToVendor(itemToTrib, bag, slot)
-    if NEVER_SELL[itemToTrib.Name()] then return end
+    local itemName, tributeValue = itemToTrib.Name(), itemToTrib.Tribute() -- the slot is empty once the item is on the cursor
+    if not itemName or NEVER_SELL[itemName] then return end
     if mq.TLO.Window('TributeMasterWnd').Open() then
-        Logger.Info(LNS.guiLoot.console, 'Tributeing ' .. itemToTrib.Name())
-        LNS.report('\ayTributing \at%s \axfor\ag %s \axpoints!', itemToTrib.Name(), itemToTrib.Tribute())
-        mq.cmdf('/shift /itemnotify in pack%s %s leftmouseup', bag, slot)
+        Logger.Info(LNS.guiLoot.console, 'Tributeing ' .. itemName)
+        LNS.report('\ayTributing \at%s \axfor\ag %s \axpoints!', itemName, tributeValue)
+        mq.cmdf('/shiftkey /itemnotify in pack%s %s leftmouseup', bag, slot)
         mq.delay(1) -- progress frame
 
         mq.delay(5000, function()
-            return mq.TLO.Window('TributeMasterWnd').Child('TMW_ValueLabel').Text() == tostring(itemToTrib.Tribute()) and
+            return mq.TLO.Window('TributeMasterWnd').Child('TMW_ValueLabel').Text() == tostring(tributeValue) and
                 mq.TLO.Window('TributeMasterWnd').Child('TMW_DonateButton').Enabled()
         end)
 
@@ -3785,14 +3811,23 @@ end
 
 function LNS.DestroyItem(itemToDestroy, bag, slot)
     if itemToDestroy == nil then return end
-    if NEVER_SELL[itemToDestroy.Name()] then return end
-    Logger.Info(LNS.guiLoot.console, '!!Destroying!! ' .. itemToDestroy.Name())
+    local itemName = itemToDestroy.Name() -- the slot is empty once the item is on the cursor
+    if not itemName or NEVER_SELL[itemName] then return end
+    Logger.Info(LNS.guiLoot.console, '!!Destroying!! ' .. itemName)
     -- Logger.Info(loot.guiLoot.console, "Bag: %s, Slot: %s", bag, slot)
-    mq.cmdf('/shift /itemnotify in pack%s %s leftmouseup', bag, slot)
-    mq.delay(10000, function() return mq.TLO.Cursor.Name() == itemToDestroy.Name() end) -- progress frame
+    mq.cmdf('/shiftkey /itemnotify in pack%s %s leftmouseup', bag, slot)
+    mq.delay(10000, function() return mq.TLO.Cursor.Name() == itemName end) -- progress frame
+    if mq.TLO.Cursor.Name() ~= itemName then
+        Logger.Warn(LNS.guiLoot.console, 'Could not pick up %s, not destroying it', itemName)
+        return
+    end
     mq.cmdf('/destroy')
     mq.delay(1)
     mq.delay(1000, function() return not mq.TLO.Cursor() end)
+    if mq.TLO.Cursor() then
+        Logger.Warn(LNS.guiLoot.console, '%s was not destroyed, putting it back', itemName)
+        LNS.checkCursor()
+    end
     mq.delay(1)
 end
 
@@ -3826,9 +3861,9 @@ function LNS.eventForage()
             -- free inventory check won't cover an item too big for any container so may need some extra check related to that?
         elseif (shouldLootActions[ruleAction]) and cursorItem() and
             (not cursorItem.Lore() or (cursorItem.Lore() and currentItemAmount == 0)) and
-            (mq.TLO.Me.FreeInventory() > settings.Settings.SaveBagSlots) or (cursorItem.Stackable() and cursorItem.FreeStack()) then
+            ((mq.TLO.Me.FreeInventory() or 0) > settings.Settings.SaveBagSlots) or (cursorItem.Stackable() and cursorItem.FreeStack()) then
             if settings.Settings.LootForageSpam then Logger.Info(LNS.guiLoot.console, 'Keeping foraged item \at%s', foragedItem) end
-            mq.cmdf('/autoinv')
+            mq.cmdf('/autoinventory')
             mq.delay(2000, function() return (mq.TLO.Cursor.ID() or -1) ~= cursorID end)
         else
             if settings.Settings.LootForageSpam then Logger.Warn(LNS.guiLoot.console, 'Unable to process item \ao%s', foragedItem) end
@@ -3845,7 +3880,7 @@ function LNS.processItems(action)
     local flag        = false
     local totalPlat   = 0
     ProcessItemsState = action
-    local myCoins     = mq.TLO.Me.Cash()
+    local myCoins     = mq.TLO.Me.Cash() or 0
     local soldVal     = 0
     local spentVal    = 0
     actors.InformProcessing()
@@ -4118,15 +4153,34 @@ if LNS.guiLoot ~= nil then
     LNS.guiLoot.init(true, true, 'lootnscoot')
     ui.guiExport()
 end
+local groupCommands = { sellstuff = true, restock = true, tributestuff = true, bankstuff = true, cleanup = true, reload = true, }
+
+---Run a command which another character sent with actors
+---@param command string
+---@param targetID number|nil
+function LNS.runGroupCommand(command, targetID)
+    if not groupCommands[command] then return end
+    if (targetID or 0) > 0 then
+        mq.TLO.Spawn(targetID).DoTarget()
+        mq.delay(1000, function() return mq.TLO.Target.ID() == targetID end)
+        if mq.TLO.Target.ID() ~= targetID then
+            Logger.Warn(LNS.guiLoot.console, "Could not target %s for \at/lns %s\ax", targetID, command)
+            return
+        end
+    end
+    LNS.commandHandler(command)
+end
+
 function LNS.MainLoop()
     while not LNS.Terminate do
         -- local pcallSuccess, pcallResult = pcall(function()
+        client.waitForCharacter()
         LNS.Zone = mq.TLO.Zone.ShortName()
         LNS.Instance = mq.TLO.Me.Instance()
         if mq.TLO.MacroQuest.GameState() ~= "INGAME" then
             -- exit sctipt if at char select.
             printf('LootNScoot Terminate = true due to GameState != INGAME (%s).', mq.TLO.MacroQuest.GameState())
-            mq.cmdf('/dg /pop 5 [%s] LootNScoot exiting due to GameState != INGAME (%s).', mq.TLO.Me.CleanName(), mq.TLO.MacroQuest.GameState())
+            client.popAll('5 [%s] LootNScoot exiting due to GameState != INGAME (%s).', mq.TLO.Me.CleanName(), mq.TLO.MacroQuest.GameState())
             LNS.Terminate = true
         end
         -- LNS.guiLoot.ReportLeft = settings.Settings.ReportSkippedItems
@@ -4226,6 +4280,17 @@ function LNS.MainLoop()
             for idx, _ in pairs(lootedIdx) do
                 settings.TempSettings.ItemsToLoot[idx] = nil
             end
+        end
+
+        if settings.TempSettings.GroupCommand then
+            local request = settings.TempSettings.GroupCommand
+            settings.TempSettings.GroupCommand = nil
+            LNS.runGroupCommand(request.command, request.targetID)
+        end
+
+        if LNS.guiLoot.reloadOthers then
+            LNS.guiLoot.reloadOthers = false
+            actors.Send({ who = settings.MyName, action = 'reload_settings', Server = settings.EqServer, })
         end
 
         if settings.TempSettings.SendLoot then
@@ -4475,47 +4540,50 @@ function LNS.MainLoop()
     end
 end
 
----@class LNSDataType
----@field Looting boolean
----@field Paused boolean
----@field Mode string
----@type DataType
-local LNSDataType = mq.DataType.new('LNS', {
-    Members = {
+-- Hailstone doesn't let scripts add TLOs, so ${LNS} only exists on MacroQuest.
+if mq.AddTopLevelObject and mq.DataType then
+    ---@class LNSDataType
+    ---@field Looting boolean
+    ---@field Paused boolean
+    ---@field Mode string
+    ---@type DataType
+    local LNSDataType = mq.DataType.new('LNS', {
+        Members = {
 
-        Looting = function(self)
-            return 'bool', LNS.IsLooting
+            Looting = function(self)
+                return 'bool', LNS.IsLooting
+            end,
+
+            Paused = function(self)
+                return 'bool', LNS.PauseLooting
+            end,
+
+            Mode = function(self)
+                return 'string', LNS.Mode
+            end,
+
+            ---Checks if the current zone or specified zone is marked as a safe zone
+            ---@param param string|nil zone short name or nil
+            ---@return string
+            ---@return boolean
+            SafeZone = function(param, self)
+                if param and param:len() > 0 then
+                    return 'bool', LNS.SafeZones[param] or false
+                end
+                return 'bool', LNS.SafeZones[mq.TLO.Zone.ShortName()] or false
+            end,
+        },
+        ToString = function(self)
+            return 'LootNScoot'
         end,
+    })
 
-        Paused = function(self)
-            return 'bool', LNS.PauseLooting
-        end,
+    function LNS.TLOHandler(param)
+        return LNSDataType, LNS.PauseLooting
+    end
 
-        Mode = function(self)
-            return 'string', LNS.Mode
-        end,
-
-        ---Checks if the current zone or specified zone is marked as a safe zone
-        ---@param param string|nil zone short name or nil
-        ---@return string
-        ---@return boolean
-        SafeZone = function(param, self)
-            if param and param:len() > 0 then
-                return 'bool', LNS.SafeZones[param] or false
-            end
-            return 'bool', LNS.SafeZones[mq.TLO.Zone.ShortName()] or false
-        end,
-    },
-    ToString = function(self)
-        return 'LootNScoot'
-    end,
-})
-
-function LNS.TLOHandler(param)
-    return LNSDataType, LNS.PauseLooting
+    mq.AddTopLevelObject('LNS', LNS.TLOHandler)
 end
-
-mq.AddTopLevelObject('LNS', LNS.TLOHandler)
 
 LNS.init({ ..., })
 LNS.MainLoop()

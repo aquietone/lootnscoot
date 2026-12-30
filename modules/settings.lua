@@ -1,9 +1,12 @@
 local mq                       = require('mq')
+local client                   = require('modules.client')
 
 local LNS_SETTINGS             = { _version = '0.1', }
 
 LNS_SETTINGS.MyName            = mq.TLO.Me.DisplayName()
 LNS_SETTINGS.EqServer          = string.gsub(mq.TLO.EverQuest.Server(), ' ', '_')
+-- folder below LootNScoot which holds this server's settings and databases
+LNS_SETTINGS.ServerFolder      = client.serverFolder(LNS_SETTINGS.EqServer)
 LNS_SETTINGS.PersonalTableName = string.format("%s_Rules", LNS_SETTINGS.MyName)
 LNS_SETTINGS.TableListRules    = {
     "Global_Rules", LNS_SETTINGS.PersonalTableName,

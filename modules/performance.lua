@@ -1,7 +1,8 @@
 -- Ripped from rgmercs/derple
 local mq                  = require('mq')
-local ImPlot              = require('ImPlot')
-local Set                 = require('mq.Set')
+local client              = require('modules.client')
+-- not available on Hailstone
+local ImPlot              = client.optional('ImPlot')
 local ScrollingPlotBuffer = require('lib.scrolling_plot_buffer')
 
 local Module              = { _version = '0.1a', _name = "Perf", _author = 'Derple', }
@@ -20,6 +21,7 @@ Module.SaveRequested      = nil
 Module.SecondsToStore     = 30
 Module.EnablePerfMonitoring = false
 Module.PlotFillLines      = true
+Module.Available          = ImPlot ~= nil
 
 Module.DefaultConfig      = {
     ['SecondsToStore']                         = {
@@ -61,7 +63,7 @@ function Module:Init()
 end
 
 function Module:ShouldRender()
-    return Module.EnablePerfMonitoring
+    return Module.Available and Module.EnablePerfMonitoring
 end
 
 function Module:Render()
