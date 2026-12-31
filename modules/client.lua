@@ -76,6 +76,16 @@ end
 --      Game commands
 ------------------------------------
 
+---Wait until a character is in game. The modules read its name, server and class while they load.
+function client.waitUntilInGame()
+    local function inGame()
+        return mq.TLO.MacroQuest.GameState() == 'INGAME' and mq.TLO.Me.Class.ShortName() ~= nil
+    end
+    if inGame() then return end
+    print('\ay[LootNScoot]\ax Waiting for a character to be in game.')
+    while not inGame() do mq.delay(250) end
+end
+
 ---Me is NULL on Hailstone while zoning, and GameState stays INGAME. Wait until the character is back.
 function client.waitForCharacter()
     while client.isHailstone() and not mq.TLO.Me() and mq.TLO.MacroQuest.GameState() == 'INGAME' do
@@ -152,21 +162,24 @@ function client.isInvis()
     return client.isHailstone() and mq.TLO.Me.Invis() == true
 end
 
----Show an item link. Hailstone has no /executelink, so inspect the item if it is in inventory or on the open corpse.
+---Show an item link. Hailstone has no /executelink, but opens an item's display by its ID.
 ---@param link string
 function client.showItemLink(link)
     if not client.isHailstone() then
         mq.cmdf('/executelink %s', link)
         return
     end
+    link = tostring(link)
     local name = client.plainText(link)
-    for _, item in ipairs({ mq.TLO.FindItem('=' .. name), mq.TLO.Corpse.Item('=' .. name), }) do
-        if item() then
-            item.Inspect()
-            return
-        end
+    local parsed = mq.ParseItemLink and mq.ParseItemLink(link)
+    -- a name without link data can only be looked up when the item is at hand
+    local itemID = parsed and parsed.itemID or mq.TLO.FindItem('=' .. name).ID() or mq.TLO.Corpse.Item('=' .. name).ID()
+    local hailstone = client.optional('hailstone')
+    if (itemID or 0) > 0 and hailstone and hailstone.inspect_item then
+        hailstone.inspect_item(itemID, parsed and parsed.sockets)
+        return
     end
-    printf('\ay[LootNScoot]\ax %s is not in your inventory, so this client cannot show its details.', name)
+    printf('\ay[LootNScoot]\ax Cannot show the details of %s, because its link is not known.', name)
 end
 
 ---Tell the other characters something with MQ2DanNet. Without it the message is only shown here, by the caller.

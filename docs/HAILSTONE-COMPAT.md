@@ -21,7 +21,8 @@ The server must allow scripts the `actions` permission for looting, selling and 
 | `/drop` when an item doesn't fit in any bag | the item stays on the cursor and looting pauses until `/lns resume` |
 | `Item.CanUse` | class, race and required level are checked. Deity is not |
 | `Window.Select`, `Window.SetText` | `/notify` with `listselect` and `newvalue` |
-| `/executelink` | inspects the item if it is in your inventory or on the open corpse |
+| `/executelink` | opens the item's display with `hailstone.inspect_item`, using the item ID in the link |
+| `Spell.Inspect` when clicking a spell in the item details | does nothing |
 | `LootChannel` set to a DanNet or EQBC channel (default `dgt`) | reports are shown on the looting character only. Set it to `g` for group chat |
 | Group Commands menu, reload on other characters | sent with actors to group members running lootnscoot on the same computer |
 | `${LNS}` TLO | not available |
@@ -41,12 +42,13 @@ Use `client.ImGui`, which adapts these functions on Hailstone. New ones which ta
 - `MenuItem` is `(label, selected, enabled, shortcut)` and returns only whether it was pressed.
 - `Begin` returns one value instead of two when the open argument is nil.
 - `ImGuiKey` is `ImGui.Key`. There is no `ImGuiDir`, `ImGuiMod`, `ImGuiChildFlags` or `ImGuiTabBarFlags`, and some flags are missing from the others. `client.flags` makes a missing flag 0.
+- `ImGuiCol` and `ImGuiStyleVar` lack some names too. `PushStyleColor` and `PushStyleVar` take a missing one as the text color or the opacity, without an error, so the themes skip those. The tab colors have their current names, such as `TabSelected`.
 
 ## Lua differences to keep in mind
 
 - Hailstone uses Lua 5.5: a `for` loop's variable can't be assigned, and `%d` needs a whole number.
 - Unknown TLOs and members give nil instead of an error, so guard numbers and strings read from them.
-- `Me` is nil while zoning although `GameState` stays `INGAME`.
+- `Me` is nil while zoning although `GameState` stays `INGAME`. At startup `client.waitUntilInGame` waits for a character before the modules that read it are loaded.
 - There is no `package` table, `io` or `mq.Utils`. Scripts write only below `mq.configDir`.
 - Numbers in actor messages arrive as decimals. `client.integers` turns them back.
 - `/shift` and `/autoinv` don't exist, use `/shiftkey` and `/autoinventory`, which work on both clients.

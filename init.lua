@@ -3,6 +3,7 @@
 
 local mq              = require 'mq'
 local client          = require('modules.client')
+client.waitUntilInGame() -- before loading the modules below, which read the character
 local PackageMan      = require('mq.PackageMan')
 local sql             = PackageMan.Require('lsqlite3')
 local success, Logger = pcall(require, 'lib.Logger')

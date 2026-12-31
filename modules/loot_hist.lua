@@ -265,6 +265,14 @@ local function loadSettings()
 		end
 	end
 end
+-- Color names in the themes which newer ImGui versions renamed. Hailstone only has the new names.
+local renamedColors = {
+	TabActive = 'TabSelected',
+	TabUnfocused = 'TabDimmed',
+	TabUnfocusedActive = 'TabDimmedSelected',
+	NavHighlight = 'NavCursor',
+}
+
 ---comment
 ---@param themeName string|nil -- name of the theme to load form table
 ---@return integer, integer -- returns the new counter values
@@ -278,13 +286,19 @@ function guiLoot.DrawTheme(themeName)
 	for tID, tData in pairs(theme.Theme) do
 		if tData.Name == themeName then
 			for pID, cData in pairs(theme.Theme[tID].Color) do
-				ImGui.PushStyleColor(ImGuiCol[cData.PropertyName], ImVec4(cData.Color[1], cData.Color[2], cData.Color[3], cData.Color[4]))
-				ColorCounter = ColorCounter + 1
+				-- skip what this client doesn't have: Hailstone takes a nil index as the text color, or below as the opacity
+				local color = ImGuiCol[cData.PropertyName] or ImGuiCol[renamedColors[cData.PropertyName] or '']
+				if color then
+					ImGui.PushStyleColor(color, ImVec4(cData.Color[1], cData.Color[2], cData.Color[3], cData.Color[4]))
+					ColorCounter = ColorCounter + 1
+				end
 			end
 			if tData['Style'] ~= nil then
 				if next(tData['Style']) ~= nil then
 					for sID, sData in pairs(theme.Theme[tID].Style) do
-						if sData.Size ~= nil then
+						if ImGuiStyleVar[sData.PropertyName] == nil then
+							-- not available on this client
+						elseif sData.Size ~= nil then
 							if sData.PropertyName == 'FrameRounding' then
 								ImGui.PushStyleVar(ImGuiStyleVar.FrameRounding, 10)
 							elseif sData.PropertyName == 'ChildRounding' then

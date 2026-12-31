@@ -5,6 +5,8 @@ Unreleased
 - Corpses are looted by ID, so moving between them can't change which corpse is looted next.
 - Items which can't be destroyed are put back in a bag instead of staying on the cursor.
 - Cleanup doesn't use /destroy unless the item it picked up is the one on the cursor.
+- Wait for a character when started at character select or while zoning, instead of stopping with an error.
+- On Hailstone, clicking an item link opens the item's display, and the loot history themes no longer change the text color or opacity by mistake.
 
 5.0.0
 ~ grimmier updates...
